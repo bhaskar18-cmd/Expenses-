@@ -1,0 +1,15 @@
+{
+  "appId": "com.balancetrack.app",
+  "appName": "Balance Track",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_icon_config_sample",
+      "iconColor": "#10B981"
+    }
+  }
+}
