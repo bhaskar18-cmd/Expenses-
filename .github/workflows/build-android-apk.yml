@@ -24,6 +24,9 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Setup Gradle with Cache
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Install dependencies and build web app
         run: |
           npm install --legacy-peer-deps
@@ -35,12 +38,13 @@ jobs:
             npx cap add android
           fi
 
-      - name: Configure Android permissions, splash, and launcher icon
+      - name: Configure Android permissions, app name, icons, and Maven mirror
         run: |
           node -e '
             const fs = require("fs");
             const path = require("path");
 
+            // 1. Add Notification & Exact Alarm permissions
             const manifestPath = "android/app/src/main/AndroidManifest.xml";
             if (fs.existsSync(manifestPath)) {
               let xml = fs.readFileSync(manifestPath, "utf8");
@@ -53,6 +57,16 @@ jobs:
               }
             }
 
+            // 2. Ensure app_name & title_activity_main are RupeePulse
+            const stringsPath = "android/app/src/main/res/values/strings.xml";
+            if (fs.existsSync(stringsPath)) {
+              let strings = fs.readFileSync(stringsPath, "utf8");
+              strings = strings.replace(/<string name="app_name">.*?<\/string>/, "<string name=\"app_name\">RupeePulse</string>");
+              strings = strings.replace(/<string name="title_activity_main">.*?<\/string>/, "<string name=\"title_activity_main\">RupeePulse</string>");
+              fs.writeFileSync(stringsPath, strings);
+            }
+
+            // 3. Copy RupeePulse launcher icon & splash screen into Android resources
             const logoSrc = fs.existsSync("public/assets/ic_launcher.png")
               ? "public/assets/ic_launcher.png"
               : "public/assets/logo.png";
@@ -80,19 +94,18 @@ jobs:
                   "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n    <color name=\"ic_launcher_background\">#090D16</color>\n</resources>\n"
                 );
               }
+            }
 
-              const stringsPath = path.join(resRoot, "values", "strings.xml");
-              if (fs.existsSync(stringsPath)) {
-                let stringsXml = fs.readFileSync(stringsPath, "utf8");
-                stringsXml = stringsXml.replace(
-                  /<string name="app_name">.*?<\/string>/,
-                  "<string name=\"app_name\">RupeePulse</string>"
+            // 4. Add Google Maven Central mirror to avoid 429 Too Many Requests
+            const buildGradlePath = "android/build.gradle";
+            if (fs.existsSync(buildGradlePath)) {
+              let gradle = fs.readFileSync(buildGradlePath, "utf8");
+              if (!gradle.includes("maven-central.storage-download.googleapis.com")) {
+                gradle = gradle.replace(
+                  /mavenCentral\(\)/g,
+                  "maven { url \"https://maven-central.storage-download.googleapis.com/maven2/\" }\n        mavenCentral()"
                 );
-                stringsXml = stringsXml.replace(
-                  /<string name="title_activity_main">.*?<\/string>/,
-                  "<string name=\"title_activity_main\">RupeePulse</string>"
-                );
-                fs.writeFileSync(stringsPath, stringsXml);
+                fs.writeFileSync(buildGradlePath, gradle);
               }
             }
           '
@@ -104,7 +117,7 @@ jobs:
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --max-workers=2 --no-daemon
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
