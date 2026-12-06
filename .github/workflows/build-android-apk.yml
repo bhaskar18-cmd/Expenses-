@@ -4,102 +4,63 @@ on:
   push:
     branches:
       - main
-      - master
   workflow_dispatch:
 
-permissions:
-  contents: read
-
 jobs:
-  build-android-apk:
-    name: Build Debug APK
+  build-apk:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Node.js 20
+      - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: '20'
 
-      - name: Set up Java 17 (Temurin)
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
-          distribution: temurin
-          java-version: "17"
+          distribution: 'temurin'
+          java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Install dependencies and build web app
+        run: |
+          npm install --legacy-peer-deps
+          npm run build
 
-      - name: Install dependencies
-        run: npm install
-
-      - name: Build static web bundle
-        run: npm run build
-
-      - name: Generate and sync Capacitor Android project
+      - name: Initialize Capacitor Android if missing
         run: |
           if [ ! -d "android" ]; then
             npx cap add android
           fi
-          npx cap sync android
 
-      - name: Configure Android notification permissions and icon
+      - name: Add Android notification permissions
         run: |
           node -e '
             const fs = require("fs");
-            const path = require("path");
-
-            const manifestPath = path.join("android", "app", "src", "main", "AndroidManifest.xml");
-            if (fs.existsSync(manifestPath)) {
-              let xml = fs.readFileSync(manifestPath, "utf8");
-              const permissions = [
-                "android.permission.POST_NOTIFICATIONS",
-                "android.permission.RECEIVE_BOOT_COMPLETED"
-              ];
-              for (const perm of permissions) {
-                if (!xml.includes(perm)) {
-                  xml = xml.replace(
-                    "<application",
-                    `<uses-permission android:name="${perm}" />\n    <application`
-                  );
-                }
-              }
-              fs.writeFileSync(manifestPath, xml, "utf8");
-            }
-
-            const drawableDir = path.join("android", "app", "src", "main", "res", "drawable");
-            fs.mkdirSync(drawableDir, { recursive: true });
-            const iconXmlPath = path.join(drawableDir, "ic_stat_icon_config_sample.xml");
-            const iconPngPath = path.join(drawableDir, "ic_stat_icon_config_sample.png");
-            if (!fs.existsSync(iconXmlPath) && !fs.existsSync(iconPngPath)) {
-              fs.writeFileSync(
-                iconXmlPath,
-                `<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp"
-    android:height="24dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10S17.52,2 12,2zM13,17h-2v-1.26c-1.52,-0.32 -2.61,-1.28 -2.72,-2.66h1.85c0.11,0.75 0.72,1.25 1.87,1.25 1.19,0 1.78,-0.52 1.78,-1.24 0,-0.74 -0.58,-1.14 -2.02,-1.48 -1.89,-0.44 -3.19,-1.13 -3.19,-2.84 0,-1.39 1.03,-2.39 2.43,-2.72V5h2v1.08c1.41,0.34 2.34,1.31 2.44,2.59h-1.84c-0.11,-0.65 -0.6,-1.13 -1.6,-1.13 -1.03,0 -1.58,0.47 -1.58,1.14 0,0.68 0.54,1.03 2.02,1.39 1.98,0.47 3.19,1.21 3.19,2.93 0,1.5 -1.11,2.5 -2.63,2.78V17z" />
-</vector>\n`,
-                "utf8"
+            const path = "android/app/src/main/AndroidManifest.xml";
+            let xml = fs.readFileSync(path, "utf8");
+            if (!xml.includes("POST_NOTIFICATIONS")) {
+              xml = xml.replace(
+                "<application",
+                "<uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\" />\n    <uses-permission android:name=\"android.permission.SCHEDULE_EXACT_ALARM\" />\n\n    <application"
               );
+              fs.writeFileSync(path, xml);
             }
           '
 
-      - name: Build Android Debug APK
+      - name: Sync Capacitor Android
+        run: npx cap sync android
+
+      - name: Build Debug APK
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug
 
-      - name: Upload Debug APK artifact
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: balance-track-debug-apk
+          name: RupeePulse-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
