@@ -35,18 +35,65 @@ jobs:
             npx cap add android
           fi
 
-      - name: Add Android notification permissions
+      - name: Configure Android permissions, splash, and launcher icon
         run: |
           node -e '
             const fs = require("fs");
-            const path = "android/app/src/main/AndroidManifest.xml";
-            let xml = fs.readFileSync(path, "utf8");
-            if (!xml.includes("POST_NOTIFICATIONS")) {
-              xml = xml.replace(
-                "<application",
-                "<uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\" />\n    <uses-permission android:name=\"android.permission.SCHEDULE_EXACT_ALARM\" />\n\n    <application"
-              );
-              fs.writeFileSync(path, xml);
+            const path = require("path");
+
+            const manifestPath = "android/app/src/main/AndroidManifest.xml";
+            if (fs.existsSync(manifestPath)) {
+              let xml = fs.readFileSync(manifestPath, "utf8");
+              if (!xml.includes("POST_NOTIFICATIONS")) {
+                xml = xml.replace(
+                  "<application",
+                  "<uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\" />\n    <uses-permission android:name=\"android.permission.SCHEDULE_EXACT_ALARM\" />\n\n    <application"
+                );
+                fs.writeFileSync(manifestPath, xml);
+              }
+            }
+
+            const logoSrc = fs.existsSync("public/assets/ic_launcher.png")
+              ? "public/assets/ic_launcher.png"
+              : "public/assets/logo.png";
+
+            if (fs.existsSync(logoSrc)) {
+              const resRoot = "android/app/src/main/res";
+              const drawableDir = path.join(resRoot, "drawable");
+              fs.mkdirSync(drawableDir, { recursive: true });
+              fs.copyFileSync(logoSrc, path.join(drawableDir, "ic_launcher.png"));
+              fs.copyFileSync(logoSrc, path.join(drawableDir, "splash.png"));
+
+              const densities = ["mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"];
+              for (const d of densities) {
+                const dir = path.join(resRoot, `mipmap-${d}`);
+                fs.mkdirSync(dir, { recursive: true });
+                fs.copyFileSync(logoSrc, path.join(dir, "ic_launcher.png"));
+                fs.copyFileSync(logoSrc, path.join(dir, "ic_launcher_round.png"));
+                fs.copyFileSync(logoSrc, path.join(dir, "ic_launcher_foreground.png"));
+              }
+
+              const bgXmlPath = path.join(resRoot, "values", "ic_launcher_background.xml");
+              if (fs.existsSync(bgXmlPath)) {
+                fs.writeFileSync(
+                  bgXmlPath,
+                  "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n    <color name=\"ic_launcher_background\">#090D16</color>\n</resources>\n"
+                );
+              }
+
+              const stringsPath = path.join(resRoot, "values", "strings.xml");
+              if (fs.existsSync(stringsPath)) {
+                let stringsXml = fs.readFileSync(stringsPath, "utf8");
+                stringsXml = stringsXml.replace(
+                  /<string name="app_name">.*?<\/string>/,
+                  "<string name=\"app_name\">RupeePulse</string>"
+                );
+                stringsXml = stringsXml.replace(
+                  /<string name="title_activity_main">.*?<\/string>/,
+                  "<string name=\"title_activity_main\">RupeePulse</string>"
+                );
+                fs.writeFileSync(stringsPath, stringsXml);
+              }
             }
           '
 

@@ -1,12 +1,14 @@
 import { AlertTriangle, Bell, History, Home, Plus, Settings, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BirthdayCelebration } from './components/BirthdayCelebration';
+import { BrandLogo } from './components/BrandLogo';
 import { EditWalletsModal } from './components/EditWalletsModal';
 import { HistoryView } from './components/HistoryView';
 import { HomeView } from './components/HomeView';
 import { PinLockScreen } from './components/PinLockScreen';
 import { PinSetupModal, type PinModalMode } from './components/PinSetupModal';
 import { SettingsView } from './components/SettingsView';
+import { SplashOverlay } from './components/SplashOverlay';
 import { TransactionModal } from './components/TransactionModal';
 import type {
   AppState,
@@ -53,6 +55,9 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('home');
   const [todayKey, setTodayKey] = useState<string>(() => getLocalDateKey());
   const [currentTime, setCurrentTime] = useState<Date>(() => new Date());
+
+  // Initial branded splash overlay
+  const [showSplash, setShowSplash] = useState(true);
 
   // Birthday Preview & Celebration Overlay
   const [birthdayPreview, setBirthdayPreview] = useState(false);
@@ -540,9 +545,12 @@ export default function App() {
       {/* Compact Sticky Top App Bar */}
       <header className="sticky top-0 z-30 bg-[#F8FAFC]/90 dark:bg-[#111318]/90 backdrop-blur-md border-b border-slate-200 dark:border-[#262A34] pt-safe">
         <div className="max-w-5xl mx-auto px-4 h-12 flex items-center justify-between gap-4">
-          <span className="text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0 font-display">
-            RupeePulse
-          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <BrandLogo size={28} />
+            <span className="text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap font-display">
+              RupeePulse
+            </span>
+          </div>
 
           {/* Desktop Navigation Tabs (hidden on mobile where bottom tab bar leads) */}
           <nav
@@ -784,10 +792,13 @@ export default function App() {
           onUnlock={() => setIsLocked(false)}
           onResetAllDataAndUnlock={() => {
             handleResetAllData();
-            setActiveTab('settings');
+            handleSelectTab('settings');
           }}
         />
       )}
+
+      {/* Branded Obsidian Splash Overlay (fades out & unmounts after Dashboard mounts) */}
+      {showSplash && <SplashOverlay onComplete={() => setShowSplash(false)} />}
     </div>
   );
 }

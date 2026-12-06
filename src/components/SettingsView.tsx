@@ -1044,6 +1044,12 @@ export function SettingsView({
           </button>
         )}
       </section>
+
+      <footer className="pt-2 pb-4 text-center">
+        <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+          RupeePulse · Offline Personal Balance &amp; Expense Tracker
+        </p>
+      </footer>
     </div>
   );
 }

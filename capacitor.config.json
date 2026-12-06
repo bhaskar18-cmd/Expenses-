@@ -1,15 +1,26 @@
 {
-  "appId": "com.balancetrack.app",
-  "appName": "Balance Track",
+  "appId": "com.rupeepulse.app",
+  "appName": "RupeePulse",
   "webDir": "dist",
   "bundledWebRuntime": false,
   "server": {
     "androidScheme": "https"
   },
+  "android": {
+    "backgroundColor": "#090D16"
+  },
   "plugins": {
     "LocalNotifications": {
       "smallIcon": "ic_stat_icon_config_sample",
       "iconColor": "#10B981"
+    },
+    "SplashScreen": {
+      "launchShowDuration": 1200,
+      "launchAutoHide": true,
+      "backgroundColor": "#090D16",
+      "androidSplashResourceName": "splash",
+      "androidScaleType": "CENTER_CROP",
+      "showSpinner": false
     }
   }
 }

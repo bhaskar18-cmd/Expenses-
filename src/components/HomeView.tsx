@@ -10,11 +10,11 @@ import {
   Plus,
   ShieldCheck,
   Smartphone,
-  Wallet,
 } from 'lucide-react';
 import { useState } from 'react';
 import type { LedgerSummary, SpendingLimitMetrics } from '../utils/financeEngine';
 import { formatDateHeading, formatINR, formatTimeShort } from '../utils/formatters';
+import { BrandLogo } from './BrandLogo';
 import { CategoryIcon, getCategoryBarColor } from './CategoryIcon';
 import { MonthlyCalendarCard } from './MonthlyCalendarCard';
 
@@ -145,13 +145,11 @@ export function HomeView({
       {/* First-Time Balance Setup Callout */}
       {showOnboardingPrompt && (
         <section className="rounded-2xl bg-white dark:bg-[#1A1D24] border border-slate-200 dark:border-[#262A34] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-xl bg-blue-500/12 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
-              <Wallet className="w-5 h-5" />
-            </div>
+          <div className="flex items-center gap-3.5">
+            <BrandLogo size={72} />
             <div>
               <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Set your starting balances
+                Welcome to RupeePulse — Set your starting balances
               </h2>
               <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                 Enter how much you currently have in Cash and Bank / UPI to track exact running balances.
