@@ -22,7 +22,7 @@ export function BrandLogo({
         width={size}
         height={size}
         draggable={false}
-        className="w-full h-full object-cover scale-[1.76] select-none pointer-events-none"
+        className="w-full h-full object-cover select-none pointer-events-none"
       />
     </div>
   );
