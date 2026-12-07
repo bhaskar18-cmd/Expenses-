@@ -15,7 +15,7 @@
       "iconColor": "#10B981"
     },
     "SplashScreen": {
-      "launchShowDuration": 1200,
+      "launchShowDuration": 300,
       "launchAutoHide": true,
       "backgroundColor": "#090D16",
       "androidSplashResourceName": "splash",
