@@ -66,7 +66,9 @@ export function sortTransactionsChronologically(transactions: Transaction[]): Tr
 export function calculateStreak(transactions: Transaction[], todayKey: string): number {
   const activeDates = new Set<string>();
   for (const tx of transactions) {
-    activeDates.add(tx.date);
+    if (tx.type !== 'transfer') {
+      activeDates.add(tx.date);
+    }
   }
   if (activeDates.size === 0) return 0;
 
@@ -103,6 +105,16 @@ export function computeLedger(
     } else if (tx.type === 'expense') {
       if (tx.wallet === 'cash') runningCash -= tx.amount;
       else runningUpi -= tx.amount;
+    } else if (tx.type === 'transfer') {
+      const direction =
+        tx.transferDirection || (tx.wallet === 'upi' ? 'cash_to_upi' : 'upi_to_cash');
+      if (direction === 'cash_to_upi') {
+        runningCash -= tx.amount;
+        runningUpi += tx.amount;
+      } else {
+        runningUpi -= tx.amount;
+        runningCash += tx.amount;
+      }
     }
 
     return {
@@ -136,7 +148,7 @@ export function computeLedger(
   }
 
   for (const tx of chronologicalTransactions) {
-    if (tx.date === todayKey) {
+    if (tx.date === todayKey && tx.type !== 'transfer') {
       checkedInToday = true;
       if (tx.type === 'expense') {
         hasExpenseToday = true;

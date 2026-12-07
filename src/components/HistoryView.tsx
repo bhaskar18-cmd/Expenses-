@@ -18,6 +18,7 @@ const FILTER_OPTIONS: FilterOption[] = [
   'All',
   ...EXPENSE_CATEGORIES,
   'Income',
+  'Transfer',
   'No Spend',
 ];
 
@@ -39,7 +40,13 @@ export function HistoryView({
         return false;
       }
       if (!q) return true;
-      const hay = `${tx.category} ${tx.note} ${tx.wallet || ''} ${tx.amount}`.toLowerCase();
+      const transferLabel =
+        tx.type === 'transfer'
+          ? tx.transferDirection === 'cash_to_upi'
+            ? 'cash to online upi'
+            : 'online upi to cash'
+          : '';
+      const hay = `${tx.category} ${tx.note} ${tx.wallet || ''} ${transferLabel} ${tx.amount}`.toLowerCase();
       return hay.includes(q);
     });
   }, [transactions, searchQuery, selectedFilter]);
@@ -181,8 +188,16 @@ export function HistoryView({
                 {group.items.map((tx) => {
                   const isExpense = tx.type === 'expense';
                   const isIncome = tx.type === 'income';
-                  const walletBadge =
-                    tx.wallet === 'cash' ? 'Cash' : tx.wallet === 'upi' ? 'UPI' : 'Check-in';
+                  const isTransfer = tx.type === 'transfer';
+                  const transferDirLabel =
+                    tx.transferDirection === 'cash_to_upi' ? 'Cash → Online' : 'Online → Cash';
+                  const walletBadge = isTransfer
+                    ? transferDirLabel
+                    : tx.wallet === 'cash'
+                      ? 'Cash'
+                      : tx.wallet === 'upi'
+                        ? 'UPI'
+                        : 'Check-in';
                   const isConfirmingDelete = pendingDeleteId === tx.id;
 
                   return (
@@ -194,18 +209,20 @@ export function HistoryView({
                         <CategoryIcon category={tx.category} />
                         <div className="min-w-0 flex-1">
                           <p className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
-                            {tx.note.trim() || tx.category}
+                            {tx.note.trim() || (isTransfer ? transferDirLabel : tx.category)}
                           </p>
                           <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex-wrap">
                             <span>{tx.category}</span>
                             <span aria-hidden="true">·</span>
                             <span
                               className={`font-medium ${
-                                tx.wallet === 'cash'
-                                  ? 'text-emerald-600 dark:text-emerald-400'
-                                  : tx.wallet === 'upi'
-                                    ? 'text-blue-600 dark:text-blue-400'
-                                    : 'text-emerald-600 dark:text-emerald-400'
+                                isTransfer
+                                  ? 'text-violet-600 dark:text-violet-400'
+                                  : tx.wallet === 'cash'
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : tx.wallet === 'upi'
+                                      ? 'text-blue-600 dark:text-blue-400'
+                                      : 'text-emerald-600 dark:text-emerald-400'
                               }`}
                             >
                               {walletBadge}
@@ -225,14 +242,18 @@ export function HistoryView({
                                   ? 'text-[#EF4444]'
                                   : isIncome
                                     ? 'text-[#10B981]'
-                                    : 'text-emerald-600 dark:text-emerald-400'
+                                    : isTransfer
+                                      ? 'text-violet-600 dark:text-violet-400'
+                                      : 'text-emerald-600 dark:text-emerald-400'
                               }`}
                             >
                               {isExpense
                                 ? formatINR(-tx.amount)
                                 : isIncome
                                   ? formatINR(tx.amount, { signed: true })
-                                  : '₹0 Spent'}
+                                  : isTransfer
+                                    ? formatINR(tx.amount)
+                                    : '₹0 Spent'}
                             </p>
                             <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono-num">
                               Bal {formatINR(tx.runningBalance)}

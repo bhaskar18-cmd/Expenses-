@@ -1,10 +1,15 @@
 import {
   AlertTriangle,
+  ArrowLeftRight,
   Banknote,
   Calendar,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
+  Eye,
+  EyeOff,
   Flame,
   Pencil,
   Plus,
@@ -27,10 +32,14 @@ interface HomeViewProps {
   profileName: string;
   isBirthdayMode: boolean;
   hasConfiguredStarting: boolean;
+  hideBalances: boolean;
+  onToggleHideBalances: () => void;
   onOpenBirthdayOverlay: () => void;
   onOpenAddExpense: () => void;
   onOpenAddExpenseForDate: (dateKey: string) => void;
   onOpenAddMoney: () => void;
+  onOpenTransfer: () => void;
+  onOpenCashBreakdown: () => void;
   onOpenEditBalances: () => void;
   onRecordZeroSpend: () => void;
   onNavigateHistory: () => void;
@@ -45,16 +54,21 @@ export function HomeView({
   profileName,
   isBirthdayMode,
   hasConfiguredStarting,
+  hideBalances,
+  onToggleHideBalances,
   onOpenBirthdayOverlay,
   onOpenAddExpense,
   onOpenAddExpenseForDate,
   onOpenAddMoney,
+  onOpenTransfer,
+  onOpenCashBreakdown,
   onOpenEditBalances,
   onRecordZeroSpend,
   onNavigateHistory,
   onNavigateSettings,
 }: HomeViewProps) {
   const [selectedBarDate, setSelectedBarDate] = useState<string | null>(null);
+  const [splitExpanded, setSplitExpanded] = useState(true);
 
   const maxWeeklySpend = Math.max(
     1,
@@ -169,64 +183,142 @@ export function HomeView({
 
       {/* Top Row: Balance Hero Card + Spending Limit Budget Card */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-        {/* Dominant Focal Anchor: Total Balance & Wallets */}
-        <section className="lg:col-span-7 rounded-2xl bg-white dark:bg-[#1A1D24] border border-slate-200 dark:border-[#262A34] p-5 flex flex-col justify-between gap-5">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                <span>Total Balance</span>
-                <span aria-hidden="true">·</span>
-                <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
-                  <Flame className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span className="tabular-nums">{ledger.streakDays}d streak</span>
-                </span>
-              </div>
-              <p
-                className={`mt-1.5 text-3xl sm:text-4xl font-bold tracking-tight font-mono-num ${
-                  ledger.totalBalance < 0
-                    ? 'text-[#EF4444]'
-                    : 'text-slate-900 dark:text-white'
-                }`}
-              >
-                {formatINR(ledger.totalBalance)}
-              </p>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                Today spent {formatINR(ledger.todaySpent)} · This week {formatINR(ledger.weekSpent)}
-              </p>
-            </div>
+        {/* Dominant Focal Anchor: Unified Total Money Balance Hero Card */}
+        <section className="lg:col-span-7 rounded-2xl bg-white dark:bg-[#1A1D24] border border-slate-200 dark:border-[#262A34] p-5 flex flex-col justify-between gap-4">
+          {(() => {
+            const positiveTotal = Math.max(0, ledger.currentUpi) + Math.max(0, ledger.currentCash);
+            const upiShare =
+              positiveTotal > 0
+                ? Math.round((Math.max(0, ledger.currentUpi) / positiveTotal) * 100)
+                : 0;
+            const cashShare = positiveTotal > 0 ? 100 - upiShare : 0;
 
-            <button
-              type="button"
-              onClick={onOpenEditBalances}
-              aria-label="Edit starting wallet balances"
-              className="min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-[#262A34] text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#222630] transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Edit Wallets</span>
-            </button>
-          </div>
+            return (
+              <>
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                      <span className="font-medium truncate">Total Money Balance</span>
+                      <button
+                        type="button"
+                        onClick={onToggleHideBalances}
+                        aria-label={hideBalances ? 'Show balances' : 'Hide balances'}
+                        aria-pressed={hideBalances}
+                        className="min-h-[44px] min-w-[44px] -my-3 rounded-xl flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#222630] transition-colors shrink-0 cursor-pointer"
+                      >
+                        {hideBalances ? (
+                          <EyeOff className="w-4 h-4" aria-hidden="true" />
+                        ) : (
+                          <Eye className="w-4 h-4" aria-hidden="true" />
+                        )}
+                      </button>
+                    </div>
+                    <p
+                      className={`mt-1 text-3xl sm:text-4xl font-bold tracking-tight font-mono-num ${
+                        !hideBalances && ledger.totalBalance < 0
+                          ? 'text-[#EF4444]'
+                          : 'text-slate-900 dark:text-white'
+                      }`}
+                    >
+                      {hideBalances ? '₹ •••••' : formatINR(ledger.totalBalance)}
+                    </p>
+                    <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
+                        <Flame className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{ledger.streakDays}d streak</span>
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        Today {hideBalances ? '₹ •••' : formatINR(ledger.todaySpent)} · Week{' '}
+                        {hideBalances ? '₹ •••' : formatINR(ledger.weekSpent)}
+                      </span>
+                    </p>
+                  </div>
 
-          {/* Wallet Split: Bank/UPI vs Cash in Hand */}
-          <div className="grid grid-cols-2 divide-x divide-slate-200 dark:divide-[#262A34] border-t border-b border-slate-200 dark:border-[#262A34] py-3.5">
-            <div className="pr-3">
-              <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
-                <Smartphone className="w-3.5 h-3.5 text-blue-500" aria-hidden="true" />
-                <span>Bank / UPI</span>
-              </div>
-              <p className="mt-1 text-lg sm:text-xl font-semibold text-slate-900 dark:text-slate-100 font-mono-num">
-                {formatINR(ledger.currentUpi)}
-              </p>
-            </div>
-            <div className="pl-4">
-              <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
-                <Banknote className="w-3.5 h-3.5 text-emerald-500" aria-hidden="true" />
-                <span>Cash in Hand</span>
-              </div>
-              <p className="mt-1 text-lg sm:text-xl font-semibold text-slate-900 dark:text-slate-100 font-mono-num">
-                {formatINR(ledger.currentCash)}
-              </p>
-            </div>
-          </div>
+                  <button
+                    type="button"
+                    onClick={onOpenEditBalances}
+                    aria-label="Edit starting wallet balances"
+                    className="min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-[#262A34] text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#222630] transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span className="hidden sm:inline">Edit Wallets</span>
+                    <span className="sm:hidden">Edit</span>
+                  </button>
+                </div>
+
+                {/* Expand / Collapse Split + Quick Internal Transfer Bar */}
+                <div className="pt-3 border-t border-slate-200 dark:border-[#262A34] space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSplitExpanded((prev) => !prev)}
+                      aria-expanded={splitExpanded}
+                      className="min-h-[44px] px-3 py-2 -ml-1 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#222630] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      <span>{splitExpanded ? 'Hide Split' : 'View Split'}</span>
+                      {splitExpanded ? (
+                        <ChevronUp className="w-4 h-4 text-slate-500" aria-hidden="true" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4 text-slate-500" aria-hidden="true" />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={onOpenTransfer}
+                      className="min-h-[44px] px-3.5 py-2 rounded-xl border border-blue-500/30 bg-blue-500/10 hover:bg-blue-500/18 text-blue-700 dark:text-blue-300 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>Transfer</span>
+                    </button>
+                  </div>
+
+                  {splitExpanded && (
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div className="rounded-xl bg-slate-50 dark:bg-[#14171D] border border-slate-200/80 dark:border-[#262A34] p-3 min-w-0">
+                        <div className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400">
+                          <Smartphone className="w-3.5 h-3.5 text-blue-500 shrink-0" aria-hidden="true" />
+                          <span className="truncate">Online (Bank / UPI)</span>
+                        </div>
+                        <p className="mt-1.5 text-lg sm:text-xl font-semibold text-slate-900 dark:text-slate-100 font-mono-num truncate">
+                          {hideBalances ? '₹ •••••' : formatINR(ledger.currentUpi)}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                          {hideBalances ? '••% of total' : `${upiShare}% of total`}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={onOpenCashBreakdown}
+                        aria-label="View Cash in Hand note breakdown"
+                        className="rounded-xl bg-slate-50 dark:bg-[#14171D] hover:bg-emerald-500/8 dark:hover:bg-emerald-500/10 border border-slate-200/80 dark:border-[#262A34] hover:border-emerald-500/35 p-3 min-w-0 min-h-[44px] text-left transition-colors cursor-pointer group"
+                      >
+                        <div className="flex items-center justify-between gap-1 text-xs text-slate-600 dark:text-slate-400">
+                          <span className="flex items-center gap-1.5 min-w-0">
+                            <Banknote className="w-3.5 h-3.5 text-emerald-500 shrink-0" aria-hidden="true" />
+                            <span className="truncate">Cash in Hand</span>
+                          </span>
+                        </div>
+                        <p className="mt-1.5 text-lg sm:text-xl font-semibold text-slate-900 dark:text-slate-100 font-mono-num truncate">
+                          {hideBalances ? '₹ •••••' : formatINR(ledger.currentCash)}
+                        </p>
+                        <div className="mt-0.5 flex items-center justify-between gap-1 text-[11px] tabular-nums">
+                          <span className="text-slate-500 dark:text-slate-400 truncate">
+                            {hideBalances ? '••% of total' : `${cashShare}% of total`}
+                          </span>
+                          <span className="font-semibold text-emerald-600 dark:text-emerald-400 whitespace-nowrap shrink-0 group-hover:underline">
+                            View Notes ›
+                          </span>
+                        </div>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </>
+            );
+          })()}
 
           {/* Primary Thumb-Friendly Actions */}
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
@@ -582,7 +674,16 @@ export function HomeView({
             {recentTransactions.map((tx) => {
               const isExpense = tx.type === 'expense';
               const isIncome = tx.type === 'income';
-              const walletLabel = tx.wallet === 'cash' ? 'Cash' : tx.wallet === 'upi' ? 'UPI' : 'Check-in';
+              const isTransfer = tx.type === 'transfer';
+              const transferDirLabel =
+                tx.transferDirection === 'cash_to_upi' ? 'Cash → Online' : 'Online → Cash';
+              const walletLabel = isTransfer
+                ? transferDirLabel
+                : tx.wallet === 'cash'
+                  ? 'Cash'
+                  : tx.wallet === 'upi'
+                    ? 'UPI'
+                    : 'Check-in';
 
               return (
                 <div
@@ -593,7 +694,7 @@ export function HomeView({
                     <CategoryIcon category={tx.category} />
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
-                        {tx.note.trim() || tx.category}
+                        {tx.note.trim() || (isTransfer ? transferDirLabel : tx.category)}
                       </p>
                       <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
                         {tx.category} · {walletLabel} · {formatDateHeading(tx.date, todayKey)},{' '}
@@ -608,17 +709,21 @@ export function HomeView({
                           ? 'text-[#EF4444]'
                           : isIncome
                             ? 'text-[#10B981]'
-                            : 'text-emerald-600 dark:text-emerald-400'
+                            : isTransfer
+                              ? 'text-violet-600 dark:text-violet-400'
+                              : 'text-emerald-600 dark:text-emerald-400'
                       }`}
                     >
                       {isExpense
                         ? formatINR(-tx.amount)
                         : isIncome
                           ? formatINR(tx.amount, { signed: true })
-                          : '₹0 Spent'}
+                          : isTransfer
+                            ? formatINR(tx.amount)
+                            : '₹0 Spent'}
                     </p>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono-num">
-                      Bal {formatINR(tx.runningBalance)}
+                      Bal {hideBalances ? '₹ •••••' : formatINR(tx.runningBalance)}
                     </p>
                   </div>
                 </div>

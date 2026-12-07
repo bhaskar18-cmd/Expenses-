@@ -8,7 +8,9 @@ export type ExpenseCategory =
   | 'Shopping & Fun'
   | 'Other';
 
-export type TransactionType = 'expense' | 'income' | 'zero_spend';
+export type TransactionType = 'expense' | 'income' | 'zero_spend' | 'transfer';
+
+export type TransferDirection = 'upi_to_cash' | 'cash_to_upi';
 
 export interface WalletBalances {
   cash: number;
@@ -20,7 +22,8 @@ export interface Transaction {
   type: TransactionType;
   amount: number;
   wallet: WalletType | null;
-  category: ExpenseCategory | 'Income' | 'No Spend';
+  transferDirection?: TransferDirection;
+  category: ExpenseCategory | 'Income' | 'No Spend' | 'Transfer';
   note: string;
   date: string; // YYYY-MM-DD in local time
   timestamp: number;

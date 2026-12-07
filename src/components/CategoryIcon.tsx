@@ -1,5 +1,6 @@
 import {
   ArrowDownLeft,
+  ArrowLeftRight,
   BookOpen,
   Bus,
   CheckCircle2,
@@ -59,6 +60,11 @@ const CATEGORY_STYLE: Record<
     text: 'text-emerald-600 dark:text-emerald-400',
     bar: 'bg-emerald-500',
   },
+  Transfer: {
+    bg: 'bg-violet-500/12 dark:bg-violet-500/15',
+    text: 'text-violet-600 dark:text-violet-400',
+    bar: 'bg-violet-500',
+  },
 };
 
 export function getCategoryBarColor(category: Transaction['category']): string {
@@ -86,6 +92,8 @@ export function CategoryIcon({ category, size = 'md' }: CategoryIconProps) {
         return <ArrowDownLeft className={iconSize} />;
       case 'No Spend':
         return <CheckCircle2 className={iconSize} />;
+      case 'Transfer':
+        return <ArrowLeftRight className={iconSize} />;
       case 'Other':
       default:
         return <Receipt className={iconSize} />;

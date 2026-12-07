@@ -2,6 +2,7 @@ import { AlertTriangle, Bell, History, Home, Plus, Settings, X } from 'lucide-re
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BirthdayCelebration } from './components/BirthdayCelebration';
 import { BrandLogo } from './components/BrandLogo';
+import { CashBreakdownModal } from './components/CashBreakdownModal';
 import { EditWalletsModal } from './components/EditWalletsModal';
 import { HistoryView } from './components/HistoryView';
 import { HomeView } from './components/HomeView';
@@ -10,6 +11,7 @@ import { PinSetupModal, type PinModalMode } from './components/PinSetupModal';
 import { SettingsView } from './components/SettingsView';
 import { SplashOverlay } from './components/SplashOverlay';
 import { TransactionModal } from './components/TransactionModal';
+import { TransferModal } from './components/TransferModal';
 import type {
   AppState,
   ReminderSettings,
@@ -17,6 +19,7 @@ import type {
   ThemeMode,
   Transaction,
   TransactionType,
+  TransferDirection,
   UserProfile,
   WalletBalances,
   WalletType,
@@ -29,6 +32,14 @@ import {
   getBiometricEnabledPreference,
   setBiometricEnabledPreference,
 } from './utils/biometric';
+import {
+  addCashNotes,
+  applyCashSpendDelta,
+  clearCashNotes,
+  loadCashNotes,
+  saveCashNotes,
+  type CashNotesInventory,
+} from './utils/cashNotesStorage';
 import { computeLedger, computeSpendingLimitMetrics } from './utils/financeEngine';
 import { getLocalDateKey, getTimeGreeting } from './utils/formatters';
 import {
@@ -46,7 +57,9 @@ import {
   createDefaultAppState,
   createTransactionId,
   loadAppState,
+  loadHideBalances,
   saveAppState,
+  saveHideBalances,
 } from './utils/storage';
 
 type ActiveTab = 'home' | 'history' | 'settings';
@@ -91,6 +104,11 @@ export default function App() {
   const [txModalDate, setTxModalDate] = useState<string | undefined>(undefined);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [walletsModalOpen, setWalletsModalOpen] = useState(false);
+  const [transferModalOpen, setTransferModalOpen] = useState(false);
+  const [editingTransfer, setEditingTransfer] = useState<Transaction | null>(null);
+  const [cashBreakdownOpen, setCashBreakdownOpen] = useState(false);
+  const [cashNotes, setCashNotes] = useState<CashNotesInventory>(() => loadCashNotes());
+  const [hideBalances, setHideBalances] = useState<boolean>(() => loadHideBalances());
 
   // In-app toast / notification preview banner
   const [toast, setToast] = useState<ToastBanner | null>(null);
@@ -383,11 +401,88 @@ export default function App() {
     setTxModalOpen(true);
   };
 
+  const openTransferModal = () => {
+    setEditingTransfer(null);
+    setTransferModalOpen(true);
+  };
+
   const openEditTransaction = (tx: Transaction) => {
+    if (tx.type === 'transfer') {
+      setEditingTransfer(tx);
+      setTransferModalOpen(true);
+      return;
+    }
     setEditingTx(tx);
     setTxModalMode(tx.type);
     setTxModalDate(undefined);
     setTxModalOpen(true);
+  };
+
+  const handleToggleHideBalances = () => {
+    setHideBalances((prev) => {
+      const next = !prev;
+      saveHideBalances(next);
+      return next;
+    });
+  };
+
+  const handleSaveTransfer = (payload: {
+    id?: string;
+    direction: TransferDirection;
+    amount: number;
+    note: string;
+    date: string;
+    cashNotesAdded?: CashNotesInventory;
+  }) => {
+    const destinationWallet: WalletType = payload.direction === 'cash_to_upi' ? 'upi' : 'cash';
+    const nextTransactions: Transaction[] = payload.id
+      ? appState.transactions.map((tx) =>
+          tx.id === payload.id
+            ? {
+                ...tx,
+                type: 'transfer',
+                amount: payload.amount,
+                wallet: destinationWallet,
+                transferDirection: payload.direction,
+                category: 'Transfer',
+                note: payload.note,
+                date: payload.date,
+              }
+            : tx,
+        )
+      : [
+          ...appState.transactions,
+          {
+            id: createTransactionId(),
+            type: 'transfer',
+            amount: payload.amount,
+            wallet: destinationWallet,
+            transferDirection: payload.direction,
+            category: 'Transfer',
+            note: payload.note,
+            date: payload.date,
+            timestamp: Date.now(),
+          },
+        ];
+
+    setAppState((prev) => ({
+      ...prev,
+      transactions: nextTransactions,
+    }));
+
+    if (!payload.id && payload.cashNotesAdded) {
+      setCashNotes((prev) => {
+        const updated = addCashNotes(prev, payload.cashNotesAdded!);
+        saveCashNotes(updated);
+        return updated;
+      });
+    }
+
+    const dirLabel =
+      payload.direction === 'cash_to_upi' ? 'Cash → Online (Bank/UPI)' : 'Online (Bank/UPI) → Cash';
+    showToast(
+      payload.id ? `Updated transfer (${dirLabel}).` : `Transferred ${dirLabel}.`,
+    );
   };
 
   const handleSaveTransaction = (payload: {
@@ -398,6 +493,11 @@ export default function App() {
     category: Transaction['category'];
     note: string;
     date: string;
+    cashNotesAdded?: CashNotesInventory;
+    cashSpendNotes?: {
+      handedOver: CashNotesInventory;
+      changeReceived: CashNotesInventory;
+    };
   }) => {
     const prevCrossed = limitMetrics.isLimitCrossed;
     const prevSpent = limitMetrics.spentInPeriod;
@@ -435,6 +535,26 @@ export default function App() {
       transactions: nextTransactions,
     };
     setAppState(nextState);
+
+    if (!payload.id) {
+      if (payload.cashNotesAdded) {
+        setCashNotes((prev) => {
+          const updated = addCashNotes(prev, payload.cashNotesAdded!);
+          saveCashNotes(updated);
+          return updated;
+        });
+      } else if (payload.cashSpendNotes) {
+        setCashNotes((prev) => {
+          const updated = applyCashSpendDelta(
+            prev,
+            payload.cashSpendNotes!.handedOver,
+            payload.cashSpendNotes!.changeReceived,
+          );
+          saveCashNotes(updated);
+          return updated;
+        });
+      }
+    }
 
     const nextMetrics = computeSpendingLimitMetrics(
       nextState.transactions,
@@ -557,9 +677,16 @@ export default function App() {
     setIsLocked(false);
     clearBiometricEnabledPreference();
     setBiometricEnabled(false);
+    setCashNotes(clearCashNotes());
     void cancelLimitCrossedAlerts();
     void syncCheckInReminders(fresh.reminders.checkInSlots);
     showToast('All local data has been reset.');
+  };
+
+  const handleSaveCashNotes = (nextNotes: CashNotesInventory) => {
+    saveCashNotes(nextNotes);
+    setCashNotes(nextNotes);
+    showToast('Cash in hand note breakdown updated.');
   };
 
   const handleOpenPinModal = (mode: PinModalMode) => {
@@ -728,10 +855,14 @@ export default function App() {
             profileName={appState.profile.name}
             isBirthdayMode={isBirthdayMode}
             hasConfiguredStarting={hasConfiguredStarting}
+            hideBalances={hideBalances}
+            onToggleHideBalances={handleToggleHideBalances}
             onOpenBirthdayOverlay={() => setBirthdayOverlayOpen(true)}
             onOpenAddExpense={openAddExpense}
             onOpenAddExpenseForDate={openAddExpenseForDate}
             onOpenAddMoney={openAddMoney}
+            onOpenTransfer={openTransferModal}
+            onOpenCashBreakdown={() => setCashBreakdownOpen(true)}
             onOpenEditBalances={() => setWalletsModalOpen(true)}
             onRecordZeroSpend={handleRecordZeroSpend}
             onNavigateHistory={() => handleSelectTab('history')}
@@ -829,6 +960,7 @@ export default function App() {
         todayKey={todayKey}
         currentCash={ledger.currentCash}
         currentUpi={ledger.currentUpi}
+        cashNotes={cashNotes}
         limitMetrics={limitMetrics}
         onClose={() => {
           setTxModalOpen(false);
@@ -845,6 +977,27 @@ export default function App() {
         currentUpi={ledger.currentUpi}
         onClose={() => setWalletsModalOpen(false)}
         onSaveStartingBalances={handleSaveStartingBalances}
+      />
+
+      <TransferModal
+        isOpen={transferModalOpen}
+        editingTransfer={editingTransfer}
+        todayKey={todayKey}
+        currentCash={ledger.currentCash}
+        currentUpi={ledger.currentUpi}
+        onClose={() => {
+          setTransferModalOpen(false);
+          setEditingTransfer(null);
+        }}
+        onSave={handleSaveTransfer}
+      />
+
+      <CashBreakdownModal
+        isOpen={cashBreakdownOpen}
+        cashNotes={cashNotes}
+        currentCash={ledger.currentCash}
+        onClose={() => setCashBreakdownOpen(false)}
+        onSaveNotes={handleSaveCashNotes}
       />
 
       {/* Birthday Floating Pop-Up & Full-Screen Canvas Celebration Overlay */}

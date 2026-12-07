@@ -1,61 +1,17 @@
-import { AlertTriangle, Banknote, ChevronDown, ChevronUp, Minus, Plus, Smartphone, X } from 'lucide-react';
+import { AlertTriangle, Banknote, ChevronDown, ChevronUp, Smartphone, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { ExpenseCategory, Transaction, TransactionType, WalletType } from '../types/finance';
+import {
+  buildDenominationSummary,
+  createEmptyCashNotes,
+  sumCashNotes,
+  type CashDenomKey,
+  type CashNotesInventory,
+} from '../utils/cashNotesStorage';
 import type { SpendingLimitMetrics } from '../utils/financeEngine';
 import { EXPENSE_CATEGORIES, formatINR } from '../utils/formatters';
 import { acquireBodyScrollLock } from '../utils/scrollLock';
-
-type DenomKey = 'n500' | 'n200' | 'n100' | 'n50' | 'n20' | 'n10' | 'coins';
-type DenomCounts = Record<DenomKey, number>;
-
-const DENOMINATION_ITEMS: Array<{
-  key: DenomKey;
-  label: string;
-  multiplier: number;
-  isCoins?: boolean;
-}> = [
-  { key: 'n500', label: '₹500', multiplier: 500 },
-  { key: 'n200', label: '₹200', multiplier: 200 },
-  { key: 'n100', label: '₹100', multiplier: 100 },
-  { key: 'n50', label: '₹50', multiplier: 50 },
-  { key: 'n20', label: '₹20', multiplier: 20 },
-  { key: 'n10', label: '₹10', multiplier: 10 },
-  { key: 'coins', label: 'Coins (₹)', multiplier: 1, isCoins: true },
-];
-
-const EMPTY_DENOM_COUNTS: DenomCounts = {
-  n500: 0,
-  n200: 0,
-  n100: 0,
-  n50: 0,
-  n20: 0,
-  n10: 0,
-  coins: 0,
-};
-
-function sumDenominations(counts: DenomCounts): number {
-  return (
-    500 * counts.n500 +
-    200 * counts.n200 +
-    100 * counts.n100 +
-    50 * counts.n50 +
-    20 * counts.n20 +
-    10 * counts.n10 +
-    counts.coins
-  );
-}
-
-function buildDenominationSummary(counts: DenomCounts): string {
-  const parts: string[] = [];
-  if (counts.n500 > 0) parts.push(`${counts.n500}×₹500`);
-  if (counts.n200 > 0) parts.push(`${counts.n200}×₹200`);
-  if (counts.n100 > 0) parts.push(`${counts.n100}×₹100`);
-  if (counts.n50 > 0) parts.push(`${counts.n50}×₹50`);
-  if (counts.n20 > 0) parts.push(`${counts.n20}×₹20`);
-  if (counts.n10 > 0) parts.push(`${counts.n10}×₹10`);
-  if (counts.coins > 0) parts.push(`₹${counts.coins} coins`);
-  return parts.length > 0 ? `Notes: ${parts.join(', ')}` : '';
-}
+import { DenominationCounterGrid } from './DenominationCounterGrid';
 
 interface TransactionModalProps {
   isOpen: boolean;
@@ -65,6 +21,7 @@ interface TransactionModalProps {
   todayKey: string;
   currentCash: number;
   currentUpi: number;
+  cashNotes: CashNotesInventory;
   limitMetrics: SpendingLimitMetrics;
   onClose: () => void;
   onSave: (payload: {
@@ -75,6 +32,11 @@ interface TransactionModalProps {
     category: Transaction['category'];
     note: string;
     date: string;
+    cashNotesAdded?: CashNotesInventory;
+    cashSpendNotes?: {
+      handedOver: CashNotesInventory;
+      changeReceived: CashNotesInventory;
+    };
   }) => void;
 }
 
@@ -86,6 +48,7 @@ export function TransactionModal({
   todayKey,
   currentCash,
   currentUpi,
+  cashNotes,
   limitMetrics,
   onClose,
   onSave,
@@ -98,13 +61,24 @@ export function TransactionModal({
   const [date, setDate] = useState(initialDate || todayKey);
   const [error, setError] = useState('');
   const [showDenomCounter, setShowDenomCounter] = useState(false);
-  const [denomCounts, setDenomCounts] = useState<DenomCounts>(EMPTY_DENOM_COUNTS);
+  const [denomCounts, setDenomCounts] = useState<CashNotesInventory>(() => createEmptyCashNotes());
+
+  const [showSpendNotes, setShowSpendNotes] = useState(false);
+  const [showChangeNotes, setShowChangeNotes] = useState(false);
+  const [handedCounts, setHandedCounts] = useState<CashNotesInventory>(() => createEmptyCashNotes());
+  const [changeCounts, setChangeCounts] = useState<CashNotesInventory>(() => createEmptyCashNotes());
+  const [amountSyncedFromSpendNotes, setAmountSyncedFromSpendNotes] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
     setError('');
     setShowDenomCounter(false);
-    setDenomCounts(EMPTY_DENOM_COUNTS);
+    setDenomCounts(createEmptyCashNotes());
+    setShowSpendNotes(false);
+    setShowChangeNotes(false);
+    setHandedCounts(createEmptyCashNotes());
+    setChangeCounts(createEmptyCashNotes());
+    setAmountSyncedFromSpendNotes(false);
     if (editingTransaction) {
       setMode(editingTransaction.type);
       setAmountStr(editingTransaction.amount > 0 ? String(editingTransaction.amount) : '');
@@ -167,22 +141,57 @@ export function TransactionModal({
     ? projectedSpentInPeriod - limitMetrics.limitAmount
     : 0;
 
-  const updateDenomCount = (key: DenomKey, rawValue: number) => {
+  const updateDenomCount = (key: CashDenomKey, rawValue: number) => {
     const safeCount = Number.isFinite(rawValue) ? Math.max(0, Math.min(99999, Math.floor(rawValue))) : 0;
     const nextCounts = { ...denomCounts, [key]: safeCount };
     setDenomCounts(nextCounts);
-    const total = sumDenominations(nextCounts);
+    const total = sumCashNotes(nextCounts);
     setAmountStr(total > 0 ? String(total) : '');
     if (error) setError('');
   };
 
   const handleClearDenoms = () => {
-    setDenomCounts(EMPTY_DENOM_COUNTS);
+    setDenomCounts(createEmptyCashNotes());
     setAmountStr('');
   };
 
+  const updateSpendNotes = (
+    target: 'handed' | 'change',
+    key: CashDenomKey,
+    rawValue: number,
+  ) => {
+    const safeCount = Number.isFinite(rawValue) ? Math.max(0, Math.min(99999, Math.floor(rawValue))) : 0;
+    const nextHanded =
+      target === 'handed' ? { ...handedCounts, [key]: safeCount } : handedCounts;
+    const nextChange =
+      target === 'change' ? { ...changeCounts, [key]: safeCount } : changeCounts;
+
+    if (target === 'handed') setHandedCounts(nextHanded);
+    else setChangeCounts(nextChange);
+
+    const net = Math.max(0, sumCashNotes(nextHanded) - sumCashNotes(nextChange));
+    if (!amountStr || amountSyncedFromSpendNotes) {
+      setAmountStr(net > 0 ? String(net) : '');
+      setAmountSyncedFromSpendNotes(net > 0);
+    }
+    if (error) setError('');
+  };
+
+  const handleClearSpendNotes = () => {
+    setHandedCounts(createEmptyCashNotes());
+    setChangeCounts(createEmptyCashNotes());
+    if (amountSyncedFromSpendNotes) {
+      setAmountStr('');
+      setAmountSyncedFromSpendNotes(false);
+    }
+  };
+
   const isCashIncome = mode === 'income' && wallet === 'cash';
-  const denomTotal = sumDenominations(denomCounts);
+  const isCashExpense = mode === 'expense' && wallet === 'cash' && !editingTransaction;
+  const denomTotal = sumCashNotes(denomCounts);
+  const handedTotal = sumCashNotes(handedCounts);
+  const changeTotal = sumCashNotes(changeCounts);
+  const netSpendFromNotes = Math.max(0, handedTotal - changeTotal);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -218,6 +227,17 @@ export function TransactionModal({
             : category,
       note: finalNote,
       date: date || todayKey,
+      ...(isCashIncome && !editingTransaction && denomTotal > 0
+        ? { cashNotesAdded: denomCounts }
+        : {}),
+      ...(isCashExpense && (handedTotal > 0 || changeTotal > 0)
+        ? {
+            cashSpendNotes: {
+              handedOver: handedCounts,
+              changeReceived: changeCounts,
+            },
+          }
+        : {}),
     });
     onClose();
   };
@@ -293,6 +313,7 @@ export function TransactionModal({
                   value={amountStr}
                   onChange={(e) => {
                     setAmountStr(e.target.value);
+                    setAmountSyncedFromSpendNotes(false);
                     if (error) setError('');
                   }}
                   className="w-full bg-transparent text-3xl font-bold font-mono-num text-slate-900 dark:text-white placeholder:text-slate-300 dark:placeholder:text-slate-600 focus:outline-none"
@@ -339,66 +360,100 @@ export function TransactionModal({
                         </button>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-2">
-                        {DENOMINATION_ITEMS.map((item) => {
-                          const count = denomCounts[item.key];
-                          const subtotal = count * item.multiplier;
-                          return (
-                            <div
-                              key={item.key}
-                              className={`rounded-xl border border-slate-200 dark:border-[#262A34] bg-white dark:bg-[#1A1D24] p-2 space-y-1.5 ${
-                                item.isCoins ? 'col-span-2' : ''
-                              }`}
-                            >
-                              <div className="flex items-center justify-between gap-1 text-xs">
-                                <span className="font-semibold text-slate-800 dark:text-slate-100">
-                                  {item.label}
-                                </span>
-                                <span className="text-[11px] font-mono-num text-emerald-600 dark:text-emerald-400 truncate">
-                                  {item.isCoins
-                                    ? formatINR(subtotal)
-                                    : count > 0
-                                      ? `${count} × ${item.label} = ${formatINR(subtotal)}`
-                                      : '₹0'}
-                                </span>
-                              </div>
+                      <DenominationCounterGrid
+                        counts={denomCounts}
+                        accentColor="emerald"
+                        onChangeCount={updateDenomCount}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
 
-                              <div className="flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => updateDenomCount(item.key, count - 1)}
-                                  disabled={count <= 0}
-                                  aria-label={`Decrease ${item.label}`}
-                                  className="min-h-[44px] min-w-[44px] rounded-lg border border-slate-200 dark:border-[#262A34] bg-slate-50 dark:bg-[#111318] hover:bg-slate-100 dark:hover:bg-[#222630] disabled:opacity-40 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
-                                >
-                                  <Minus className="w-4 h-4" aria-hidden="true" />
-                                </button>
-                                <input
-                                  type="number"
-                                  inputMode="numeric"
-                                  min="0"
-                                  step="1"
-                                  aria-label={`${item.label} count`}
-                                  value={count === 0 ? '' : String(count)}
-                                  placeholder="0"
-                                  onChange={(e) => {
-                                    const val = e.target.value === '' ? 0 : Number(e.target.value);
-                                    updateDenomCount(item.key, val);
-                                  }}
-                                  className="w-full min-w-0 min-h-[44px] px-1 text-center rounded-lg bg-slate-50 dark:bg-[#111318] border border-slate-200 dark:border-[#262A34] text-base font-semibold font-mono-num text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#10B981]"
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => updateDenomCount(item.key, count + 1)}
-                                  aria-label={`Increase ${item.label}`}
-                                  className="min-h-[44px] min-w-[44px] rounded-lg border border-slate-200 dark:border-[#262A34] bg-slate-50 dark:bg-[#111318] hover:bg-slate-100 dark:hover:bg-[#222630] text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
-                                >
-                                  <Plus className="w-4 h-4" aria-hidden="true" />
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })}
+              {/* Optional Cash Note Deduction & Change Tracker (only when Cash is selected in Add Expense) */}
+              {isCashExpense && (
+                <div className="mt-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowSpendNotes((prev) => !prev)}
+                    aria-expanded={showSpendNotes}
+                    className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-blue-500/30 bg-blue-500/8 hover:bg-blue-500/14 text-blue-700 dark:text-blue-300 text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                  >
+                    <span>
+                      {showSpendNotes
+                        ? 'Select Notes Spent (Optional)'
+                        : '+ Select Notes Spent (Optional)'}
+                    </span>
+                    {showSpendNotes ? (
+                      <ChevronUp className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    )}
+                  </button>
+
+                  {showSpendNotes && (
+                    <div className="mt-2.5 rounded-2xl border border-slate-200 dark:border-[#262A34] bg-slate-50 dark:bg-[#111318] p-3 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-slate-600 dark:text-slate-400 tabular-nums">
+                          Handed {formatINR(handedTotal)}
+                          {changeTotal > 0 ? ` − Change ${formatINR(changeTotal)} = ${formatINR(netSpendFromNotes)}` : ''}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleClearSpendNotes}
+                          disabled={handedTotal === 0 && changeTotal === 0}
+                          className="min-h-[44px] px-2.5 rounded-lg text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-500/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      </div>
+
+                      {validPositiveAmount > 0 && handedTotal > validPositiveAmount && changeTotal === 0 && (
+                        <p className="text-[11px] text-amber-700 dark:text-amber-300 tabular-nums">
+                          Expected change back: {formatINR(handedTotal - validPositiveAmount)}. Add change notes below if applicable.
+                        </p>
+                      )}
+
+                      <div className="space-y-1.5">
+                        <p className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                          Notes Handed Over
+                        </p>
+                        <DenominationCounterGrid
+                          counts={handedCounts}
+                          inHandHints={cashNotes}
+                          accentColor="rose"
+                          onChangeCount={(key, next) => updateSpendNotes('handed', key, next)}
+                        />
+                      </div>
+
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => setShowChangeNotes((prev) => !prev)}
+                          aria-expanded={showChangeNotes}
+                          className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-[#262A34] bg-white dark:bg-[#1A1D24] text-xs font-semibold text-emerald-700 dark:text-emerald-300 flex items-center justify-between gap-2 cursor-pointer"
+                        >
+                          <span>
+                            {showChangeNotes
+                              ? 'Change Received Back (Optional)'
+                              : '+ Add Change Received Back (Optional)'}
+                          </span>
+                          {showChangeNotes ? (
+                            <ChevronUp className="w-4 h-4 shrink-0" aria-hidden="true" />
+                          ) : (
+                            <ChevronDown className="w-4 h-4 shrink-0" aria-hidden="true" />
+                          )}
+                        </button>
+
+                        {showChangeNotes && (
+                          <div className="mt-2">
+                            <DenominationCounterGrid
+                              counts={changeCounts}
+                              accentColor="emerald"
+                              onChangeCount={(key, next) => updateSpendNotes('change', key, next)}
+                            />
+                          </div>
+                        )}
                       </div>
                     </div>
                   )}

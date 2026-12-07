@@ -10,6 +10,7 @@ import type {
 import { EXPENSE_CATEGORIES, getLocalDateKey, shiftDateKey } from './formatters';
 
 export const STORAGE_KEY = 'rupeepulse_app_state_v1';
+export const HIDE_BALANCES_STORAGE_KEY = 'rp_hide_balances';
 
 export function createDefaultAppState(): AppState {
   const todayKey = getLocalDateKey();
@@ -140,7 +141,14 @@ function sanitizeTransaction(raw: unknown): Transaction | null {
   if (!raw || typeof raw !== 'object') return null;
   const item = raw as Record<string, unknown>;
   const type = item.type;
-  if (type !== 'expense' && type !== 'income' && type !== 'zero_spend') return null;
+  if (
+    type !== 'expense' &&
+    type !== 'income' &&
+    type !== 'zero_spend' &&
+    type !== 'transfer'
+  ) {
+    return null;
+  }
 
   const amount = Number(item.amount);
   if (!Number.isFinite(amount) || amount < 0) return null;
@@ -157,17 +165,34 @@ function sanitizeTransaction(raw: unknown): Transaction | null {
     category = 'Income';
   } else if (type === 'zero_spend') {
     category = 'No Spend';
+  } else if (type === 'transfer') {
+    category = 'Transfer';
   } else if (EXPENSE_CATEGORIES.includes(item.category as ExpenseCategory)) {
     category = item.category as ExpenseCategory;
   }
 
-  const wallet = type === 'zero_spend' ? null : sanitizeWallet(item.wallet) || 'upi';
+  const transferDirection =
+    type === 'transfer'
+      ? item.transferDirection === 'cash_to_upi' || item.wallet === 'upi'
+        ? 'cash_to_upi'
+        : 'upi_to_cash'
+      : undefined;
+
+  const wallet =
+    type === 'zero_spend'
+      ? null
+      : type === 'transfer'
+        ? transferDirection === 'cash_to_upi'
+          ? 'upi'
+          : 'cash'
+        : sanitizeWallet(item.wallet) || 'upi';
 
   return {
     id,
     type,
     amount: type === 'zero_spend' ? 0 : amount,
     wallet,
+    ...(transferDirection ? { transferDirection } : {}),
     category,
     note,
     date,
@@ -294,6 +319,22 @@ export function saveAppState(state: AppState): void {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {
     // Ignore storage quota errors gracefully
+  }
+}
+
+export function loadHideBalances(): boolean {
+  try {
+    return window.localStorage.getItem(HIDE_BALANCES_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function saveHideBalances(hidden: boolean): void {
+  try {
+    window.localStorage.setItem(HIDE_BALANCES_STORAGE_KEY, hidden ? 'true' : 'false');
+  } catch {
+    // Ignore storage errors gracefully
   }
 }
 
