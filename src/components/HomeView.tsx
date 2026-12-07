@@ -17,6 +17,7 @@ import { formatDateHeading, formatINR, formatTimeShort } from '../utils/formatte
 import { BrandLogo } from './BrandLogo';
 import { CategoryIcon, getCategoryBarColor } from './CategoryIcon';
 import { MonthlyCalendarCard } from './MonthlyCalendarCard';
+import { PinnedCardWidget } from './PinnedCardWidget';
 
 interface HomeViewProps {
   ledger: LedgerSummary;
@@ -626,6 +627,9 @@ export function HomeView({
           </div>
         )}
       </section>
+
+      {/* Quick QR / Pinned Offline Card */}
+      <PinnedCardWidget />
     </div>
   );
 }

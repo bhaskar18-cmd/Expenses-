@@ -1,9 +1,13 @@
-import { AlertTriangle, Delete, Lock } from 'lucide-react';
+import { AlertTriangle, Delete, Fingerprint, Lock } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { authenticateWithBiometrics } from '../utils/biometric';
 import { acquireBodyScrollLock } from '../utils/scrollLock';
 
 interface PinLockScreenProps {
   expectedPin: string;
+  canUseBiometric: boolean;
+  autoPromptActive: boolean;
+  promptTriggerNonce: number;
   onUnlock: () => void;
   onResetAllDataAndUnlock: () => void;
 }
@@ -12,13 +16,23 @@ const KEYPAD_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'back
 
 export function PinLockScreen({
   expectedPin,
+  canUseBiometric,
+  autoPromptActive,
+  promptTriggerNonce,
   onUnlock,
   onResetAllDataAndUnlock,
 }: PinLockScreenProps) {
   const [digits, setDigits] = useState('');
   const [isError, setIsError] = useState(false);
+  const [biometricMessage, setBiometricMessage] = useState('');
+  const [biometricPrompting, setBiometricPrompting] = useState(false);
   const [showForgotConfirm, setShowForgotConfirm] = useState(false);
+
   const resetTimerRef = useRef<number | null>(null);
+  const biometricBusyRef = useRef(false);
+  const lastAutoPromptNonceRef = useRef<number | null>(null);
+  const onUnlockRef = useRef(onUnlock);
+  onUnlockRef.current = onUnlock;
 
   useEffect(() => {
     return acquireBodyScrollLock();
@@ -32,9 +46,49 @@ export function PinLockScreen({
     };
   }, []);
 
+  const triggerBiometricUnlock = useCallback(async () => {
+    if (!canUseBiometric || biometricBusyRef.current || showForgotConfirm) {
+      return;
+    }
+
+    biometricBusyRef.current = true;
+    setBiometricPrompting(true);
+    setBiometricMessage('');
+
+    try {
+      const res = await authenticateWithBiometrics({
+        reason: 'Unlock RupeePulse',
+        cancelTitle: 'Use 4-Digit PIN',
+        allowDeviceCredential: false,
+      });
+
+      if (res.ok) {
+        onUnlockRef.current();
+      } else if (!res.canceled) {
+        setBiometricMessage('Fingerprint not recognized. Enter your 4-digit PIN.');
+      }
+    } finally {
+      biometricBusyRef.current = false;
+      setBiometricPrompting(false);
+    }
+  }, [canUseBiometric, showForgotConfirm]);
+
+  // Auto-prompt native Android fingerprint sheet on cold launch & background resume
+  useEffect(() => {
+    if (!canUseBiometric || !autoPromptActive || showForgotConfirm) {
+      return;
+    }
+    if (lastAutoPromptNonceRef.current === promptTriggerNonce) {
+      return;
+    }
+    lastAutoPromptNonceRef.current = promptTriggerNonce;
+    void triggerBiometricUnlock();
+  }, [autoPromptActive, canUseBiometric, promptTriggerNonce, showForgotConfirm, triggerBiometricUnlock]);
+
   const handleDigitPress = useCallback(
     (digit: string) => {
       if (isError || showForgotConfirm || digits.length >= 4) return;
+      if (biometricMessage) setBiometricMessage('');
       const next = `${digits}${digit}`;
       setDigits(next);
 
@@ -53,7 +107,7 @@ export function PinLockScreen({
         }
       }
     },
-    [digits, expectedPin, isError, onUnlock, showForgotConfirm],
+    [biometricMessage, digits, expectedPin, isError, onUnlock, showForgotConfirm],
   );
 
   const handleBackspace = useCallback(() => {
@@ -77,6 +131,11 @@ export function PinLockScreen({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [handleBackspace, handleDigitPress, showForgotConfirm]);
+
+  const statusText = isError
+    ? 'Incorrect PIN. Try again.'
+    : biometricMessage || 'Placeholder';
+  const showStatusError = isError || Boolean(biometricMessage);
 
   return (
     <div
@@ -131,7 +190,7 @@ export function PinLockScreen({
           >
             Enter 4-Digit PIN
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 text-center">
             Unlock RupeePulse to view your balances
           </p>
 
@@ -162,14 +221,18 @@ export function PinLockScreen({
           {/* Reserved-height Error Feedback */}
           <p
             role="alert"
-            className={`mt-3 min-h-[18px] text-xs font-medium ${
-              isError ? 'text-[#EF4444]' : 'text-transparent'
+            className={`mt-3 min-h-[18px] text-xs font-medium text-center ${
+              showStatusError
+                ? isError
+                  ? 'text-[#EF4444]'
+                  : 'text-amber-600 dark:text-amber-400'
+                : 'text-transparent'
             }`}
           >
-            {isError ? 'Incorrect PIN. Try again.' : 'Placeholder'}
+            {statusText}
           </p>
 
-          {/* 0-9 Numeric Keypad (min-height >= 52px per button) */}
+          {/* 0-9 Numeric Keypad (min-height >= 54px per button) */}
           <div className="mt-4 w-full grid grid-cols-3 gap-3">
             {KEYPAD_KEYS.map((key, idx) => {
               if (key === '') {
@@ -201,11 +264,26 @@ export function PinLockScreen({
             })}
           </div>
 
+          {/* Re-trigger Fingerprint Unlock Button */}
+          {canUseBiometric && (
+            <button
+              type="button"
+              onClick={() => void triggerBiometricUnlock()}
+              disabled={biometricPrompting}
+              className="mt-4 w-full min-h-[44px] px-4 py-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/18 disabled:opacity-60 text-emerald-700 dark:text-emerald-300 text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            >
+              <Fingerprint className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>
+                {biometricPrompting ? 'Waiting for Fingerprint...' : 'Tap to Unlock with Fingerprint'}
+              </span>
+            </button>
+          )}
+
           {/* Subtle Forgot PIN Recovery Link */}
           <button
             type="button"
             onClick={() => setShowForgotConfirm(true)}
-            className="mt-5 min-h-[44px] px-4 rounded-xl text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 transition-colors cursor-pointer"
+            className="mt-3 min-h-[44px] px-4 rounded-xl text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 transition-colors cursor-pointer"
           >
             Forgot PIN?
           </button>

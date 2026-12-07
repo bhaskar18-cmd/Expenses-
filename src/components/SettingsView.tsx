@@ -6,6 +6,7 @@ import {
   Clock,
   Copy,
   Download,
+  Fingerprint,
   Lock,
   Moon,
   Plus,
@@ -50,6 +51,9 @@ interface SettingsViewProps {
   onUpdateSpendingLimit: (limit: SpendingLimit) => void;
   onToggleTheme: (theme: ThemeMode) => void;
   onOpenPinModal: (mode: PinModalMode) => void;
+  biometricAvailable: boolean;
+  biometricEnabled: boolean;
+  onToggleBiometric: (nextEnabled: boolean) => Promise<void>;
   onUpdateReminders: (reminders: ReminderSettings) => Promise<void>;
   onTestCheckInAlert: () => Promise<void>;
   onTestLimitAlert: () => Promise<void>;
@@ -72,6 +76,9 @@ export function SettingsView({
   onUpdateSpendingLimit,
   onToggleTheme,
   onOpenPinModal,
+  biometricAvailable,
+  biometricEnabled,
+  onToggleBiometric,
   onUpdateReminders,
   onTestCheckInAlert,
   onTestLimitAlert,
@@ -96,6 +103,7 @@ export function SettingsView({
   const [restoreError, setRestoreError] = useState('');
   const [copiedBackup, setCopiedBackup] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [togglingBiometric, setTogglingBiometric] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -649,22 +657,76 @@ export function SettingsView({
             </div>
 
             {appState.security.pinEnabled && (
-              <div className="grid grid-cols-2 gap-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => onOpenPinModal('change')}
-                  className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-[#262A34] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#222630] transition-colors cursor-pointer"
-                >
-                  Change PIN
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onOpenPinModal('disable')}
-                  className="min-h-[44px] px-3.5 py-2 rounded-xl border border-red-500/30 text-xs font-semibold text-[#EF4444] hover:bg-red-500/10 transition-colors cursor-pointer"
-                >
-                  Turn Off PIN
-                </button>
-              </div>
+              <>
+                <div className="pt-3 border-t border-slate-100 dark:border-[#262A34] flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-emerald-500/12 text-[#10B981] flex items-center justify-center shrink-0">
+                      <Fingerprint className="w-4 h-4" aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        Unlock with Fingerprint
+                      </p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        {!isNative
+                          ? 'Available on Android APK'
+                          : !biometricAvailable
+                            ? 'No biometric sensor or fingerprint enrolled'
+                            : biometricEnabled
+                              ? 'Enabled with 4-digit PIN fallback'
+                              : 'Tap to enable quick biometric unlock'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={biometricAvailable && biometricEnabled}
+                    aria-label="Unlock with Fingerprint"
+                    disabled={!isNative || !biometricAvailable || togglingBiometric}
+                    onClick={async () => {
+                      if (togglingBiometric) return;
+                      setTogglingBiometric(true);
+                      try {
+                        await onToggleBiometric(!biometricEnabled);
+                      } finally {
+                        setTogglingBiometric(false);
+                      }
+                    }}
+                    className={`min-h-[44px] px-3.5 rounded-xl text-xs font-semibold transition-colors shrink-0 ${
+                      !isNative || !biometricAvailable
+                        ? 'bg-slate-100 dark:bg-[#111318] text-slate-400 dark:text-slate-600 border border-slate-200 dark:border-[#262A34] cursor-not-allowed'
+                        : biometricEnabled
+                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 cursor-pointer'
+                          : 'bg-slate-100 dark:bg-[#111318] text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-[#262A34] cursor-pointer'
+                    }`}
+                  >
+                    {togglingBiometric
+                      ? 'Checking...'
+                      : isNative && biometricAvailable && biometricEnabled
+                        ? 'On'
+                        : 'Off'}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => onOpenPinModal('change')}
+                    className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-[#262A34] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#222630] transition-colors cursor-pointer"
+                  >
+                    Change PIN
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenPinModal('disable')}
+                    className="min-h-[44px] px-3.5 py-2 rounded-xl border border-red-500/30 text-xs font-semibold text-[#EF4444] hover:bg-red-500/10 transition-colors cursor-pointer"
+                  >
+                    Turn Off PIN
+                  </button>
+                </div>
+              </>
             )}
           </section>
         </div>

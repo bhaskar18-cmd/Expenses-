@@ -150,7 +150,7 @@ function sanitizeTransaction(raw: unknown): Transaction | null {
 
   const timestamp = Number.isFinite(Number(item.timestamp)) ? Number(item.timestamp) : Date.now();
   const id = typeof item.id === 'string' && item.id.trim() ? item.id : createTransactionId();
-  const note = typeof item.note === 'string' ? item.note.slice(0, 140) : '';
+  const note = typeof item.note === 'string' ? item.note.slice(0, 200) : '';
 
   let category: Transaction['category'] = 'Other';
   if (type === 'income') {

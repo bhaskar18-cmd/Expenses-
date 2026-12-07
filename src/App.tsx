@@ -21,7 +21,14 @@ import type {
   WalletBalances,
   WalletType,
 } from './types/finance';
-import { subscribeAppBackground } from './utils/appLifecycle';
+import { subscribeAppLifecycle } from './utils/appLifecycle';
+import {
+  authenticateWithBiometrics,
+  checkBiometricAvailability,
+  clearBiometricEnabledPreference,
+  getBiometricEnabledPreference,
+  setBiometricEnabledPreference,
+} from './utils/biometric';
 import { computeLedger, computeSpendingLimitMetrics } from './utils/financeEngine';
 import { getLocalDateKey, getTimeGreeting } from './utils/formatters';
 import {
@@ -69,6 +76,14 @@ export default function App() {
   );
   const [pinModalOpen, setPinModalOpen] = useState(false);
   const [pinModalMode, setPinModalMode] = useState<PinModalMode>('enable');
+  const [biometricAvailable, setBiometricAvailable] = useState(false);
+  const [biometricEnabled, setBiometricEnabled] = useState<boolean>(
+    () => getBiometricEnabledPreference() === true,
+  );
+  const [isAppActive, setIsAppActive] = useState<boolean>(
+    () => typeof document === 'undefined' || document.visibilityState === 'visible',
+  );
+  const [biometricPromptNonce, setBiometricPromptNonce] = useState(0);
 
   // Modals
   const [txModalOpen, setTxModalOpen] = useState(false);
@@ -122,14 +137,38 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  // Auto-lock when app goes to background or tab becomes hidden
+  // Detect native biometric capability and default rp_biometric_enabled to true when PIN Lock is ON
+  useEffect(() => {
+    let mounted = true;
+    void checkBiometricAvailability().then((info) => {
+      if (!mounted) return;
+      setBiometricAvailable(info.isAvailable);
+      if (info.isAvailable && appState.security.pinEnabled) {
+        const stored = getBiometricEnabledPreference();
+        if (stored === null) {
+          setBiometricEnabledPreference(true);
+          setBiometricEnabled(true);
+        } else {
+          setBiometricEnabled(stored);
+        }
+      }
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [appState.security.pinEnabled]);
+
+  // Auto-lock on background and re-trigger biometric prompt on foreground return
   useEffect(() => {
     const isPinActive = Boolean(appState.security.pinEnabled && appState.security.pin);
     if (!isPinActive) return;
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
+        setIsAppActive(false);
         setIsLocked(true);
+      } else if (document.visibilityState === 'visible') {
+        setIsAppActive(true);
       }
     };
 
@@ -137,10 +176,20 @@ export default function App() {
 
     let active = true;
     let cleanupCapacitor: (() => void) | null = null;
-    void subscribeAppBackground(() => {
-      if (active) {
+    void subscribeAppLifecycle({
+      onBackground: () => {
+        if (!active) return;
+        setIsAppActive(false);
         setIsLocked(true);
-      }
+      },
+      onForeground: () => {
+        if (!active) return;
+        setIsAppActive(true);
+        setBiometricPromptNonce((n) => n + 1);
+        void checkBiometricAvailability().then((info) => {
+          if (active) setBiometricAvailable(info.isAvailable);
+        });
+      },
     }).then((unsub) => {
       if (active) {
         cleanupCapacitor = unsub;
@@ -506,6 +555,8 @@ export default function App() {
     const fresh = createDefaultAppState();
     setAppState(fresh);
     setIsLocked(false);
+    clearBiometricEnabledPreference();
+    setBiometricEnabled(false);
     void cancelLimitCrossedAlerts();
     void syncCheckInReminders(fresh.reminders.checkInSlots);
     showToast('All local data has been reset.');
@@ -525,6 +576,10 @@ export default function App() {
         pin: newPin,
       },
     }));
+    if (!wasChange && biometricAvailable && getBiometricEnabledPreference() === null) {
+      setBiometricEnabledPreference(true);
+      setBiometricEnabled(true);
+    }
     showToast(wasChange ? '4-digit App PIN updated.' : 'App PIN Lock enabled.');
   };
 
@@ -538,6 +593,29 @@ export default function App() {
     }));
     setIsLocked(false);
     showToast('App PIN Lock turned off.');
+  };
+
+  const handleToggleBiometric = async (nextEnabled: boolean) => {
+    if (!nextEnabled) {
+      setBiometricEnabledPreference(false);
+      setBiometricEnabled(false);
+      showToast('Fingerprint unlock turned off.');
+      return;
+    }
+
+    const res = await authenticateWithBiometrics({
+      reason: 'Confirm your fingerprint to enable quick unlock',
+      cancelTitle: 'Cancel',
+      allowDeviceCredential: false,
+    });
+
+    if (res.ok) {
+      setBiometricEnabledPreference(true);
+      setBiometricEnabled(true);
+      showToast('Unlock with Fingerprint enabled.');
+    } else {
+      showToast(res.message || 'Fingerprint verification was canceled.');
+    }
   };
 
   return (
@@ -681,6 +759,9 @@ export default function App() {
             onUpdateSpendingLimit={handleUpdateSpendingLimit}
             onToggleTheme={handleToggleTheme}
             onOpenPinModal={handleOpenPinModal}
+            biometricAvailable={biometricAvailable}
+            biometricEnabled={biometricEnabled}
+            onToggleBiometric={handleToggleBiometric}
             onUpdateReminders={handleUpdateReminders}
             onTestCheckInAlert={handleTestCheckInAlert}
             onTestLimitAlert={handleTestLimitAlert}
@@ -789,6 +870,9 @@ export default function App() {
       {isLocked && appState.security.pinEnabled && appState.security.pin && (
         <PinLockScreen
           expectedPin={appState.security.pin}
+          canUseBiometric={biometricAvailable && biometricEnabled}
+          autoPromptActive={isAppActive && !showSplash}
+          promptTriggerNonce={biometricPromptNonce}
           onUnlock={() => setIsLocked(false)}
           onResetAllDataAndUnlock={() => {
             handleResetAllData();

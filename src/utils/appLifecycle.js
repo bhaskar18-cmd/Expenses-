@@ -3,8 +3,8 @@
  * a native Android/iOS Capacitor shell, without failing Vite static builds in web preview.
  */
 
-export async function subscribeAppBackground(onBackground) {
-  if (typeof window === 'undefined' || typeof onBackground !== 'function') {
+export async function subscribeAppLifecycle({ onBackground, onForeground } = {}) {
+  if (typeof window === 'undefined') {
     return () => {};
   }
 
@@ -29,8 +29,11 @@ export async function subscribeAppBackground(onBackground) {
 
     if (appPlugin && typeof appPlugin.addListener === 'function') {
       listenerHandle = await appPlugin.addListener('appStateChange', (state) => {
-        if (state && state.isActive === false) {
+        if (!state) return;
+        if (state.isActive === false && typeof onBackground === 'function') {
           onBackground();
+        } else if (state.isActive === true && typeof onForeground === 'function') {
+          onForeground();
         }
       });
     }
@@ -47,4 +50,8 @@ export async function subscribeAppBackground(onBackground) {
       }
     }
   };
+}
+
+export async function subscribeAppBackground(onBackground) {
+  return subscribeAppLifecycle({ onBackground });
 }
