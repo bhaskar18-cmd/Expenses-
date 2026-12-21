@@ -272,6 +272,9 @@ jobs:
           }
           EOF
 
+      - name: Check keystore alias
+        run: keytool -list -keystore android/app/release-key.jks -storepass "${{ secrets.KEY_STORE_PASSWORD }}" | grep -E "Alias|PrivateKeyEntry"
+
       - name: Build Release APK
         env:
           ALIAS: ${{ secrets.ALIAS }}
