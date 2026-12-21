@@ -6,6 +6,9 @@ on:
       - main
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -39,11 +42,15 @@ jobs:
             npx cap add android
           fi
 
-      - name: Generate release keystore if missing
+      - name: Decode signing keystore
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
         run: |
-          if [ ! -f "android/app/release.keystore" ]; then
-            keytool -genkeypair -v -keystore android/app/release.keystore -alias rupeepulse -keyalg RSA -keysize 2048 -validity 10000 -storepass rupeepulse -keypass rupeepulse -dname "CN=RupeePulse, OU=Mobile, O=RupeePulse, L=Bengaluru, S=KA, C=IN"
+          if [ -z "$SIGNING_KEY" ]; then
+            echo "Error: SIGNING_KEY secret is missing or empty." >&2
+            exit 1
           fi
+          echo "$SIGNING_KEY" | tr -d "\r\n" | base64 -d > android/app/release-key.jks
 
       - name: Configure Android release build, ProGuard, permissions, icons, and Maven mirror
         run: |
@@ -147,33 +154,48 @@ jobs:
               }
             }
 
-            // 5. Configure arm64-v8a ABI filter, release signing, minifyEnabled, and shrinkResources in android/app/build.gradle
+            // 5. Configure dynamic versionCode/versionName, arm64-v8a ABI filter, release signing, minifyEnabled, and shrinkResources in android/app/build.gradle
             const appGradlePath = "android/app/build.gradle";
             if (fs.existsSync(appGradlePath)) {
               let appGradle = fs.readFileSync(appGradlePath, "utf8");
 
+              appGradle = appGradle.replace(
+                /versionCode\s+[^\n]+/,
+                "versionCode System.getenv(\"VERSION_CODE\")?.toInteger() ?: 1"
+              );
+
+              appGradle = appGradle.replace(
+                /versionName\s+[^\n]+/,
+                "versionName \"1.0.\" + (System.getenv(\"VERSION_CODE\") ?: \"1\")"
+              );
+
               if (!appGradle.includes("abiFilters")) {
                 appGradle = appGradle.replace(
-                  /versionName\s+"[^"]*"/,
+                  /versionName\s+[^\n]+/,
                   (match) => `${match}\n        ndk {\n            abiFilters "arm64-v8a"\n        }`
                 );
               }
 
-              if (!appGradle.includes("signingConfigs")) {
+              const releaseSigningBlock = [
+                "    signingConfigs {",
+                "        release {",
+                "            storeFile file(\"release-key.jks\")",
+                "            storePassword System.getenv(\"KEY_STORE_PASSWORD\")",
+                "            keyAlias System.getenv(\"ALIAS\")",
+                "            keyPassword System.getenv(\"KEY_PASSWORD\")",
+                "        }",
+                "    }"
+              ].join("\n");
+
+              if (appGradle.includes("signingConfigs")) {
+                appGradle = appGradle.replace(
+                  /    signingConfigs\s*\{[\s\S]*?\n    \}/,
+                  releaseSigningBlock
+                );
+              } else {
                 appGradle = appGradle.replace(
                   /\n\s*buildTypes\s*\{/,
-                  [
-                    "",
-                    "    signingConfigs {",
-                    "        release {",
-                    "            storeFile file(\"release.keystore\")",
-                    "            storePassword \"rupeepulse\"",
-                    "            keyAlias \"rupeepulse\"",
-                    "            keyPassword \"rupeepulse\"",
-                    "        }",
-                    "    }",
-                    "    buildTypes {"
-                  ].join("\n")
+                  `\n${releaseSigningBlock}\n    buildTypes {`
                 );
               }
 
@@ -251,14 +273,37 @@ jobs:
           EOF
 
       - name: Build Release APK
+        env:
+          ALIAS: ${{ secrets.ALIAS }}
+          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          VERSION_CODE: ${{ github.run_number }}
         run: |
           cd android
           chmod +x gradlew
           ./gradlew assembleRelease --max-workers=2 --no-daemon
           ls -lh app/build/outputs/apk/release/app-release.apk
 
+      - name: Delete signing keystore
+        if: always()
+        run: rm -f android/app/release-key.jks
+
+      - name: Rename Release APK
+        run: |
+          mv android/app/build/outputs/apk/release/app-release.apk \
+             "android/app/build/outputs/apk/release/RupeePulse-v1.0.${{ github.run_number }}.apk"
+          ls -lh "android/app/build/outputs/apk/release/RupeePulse-v1.0.${{ github.run_number }}.apk"
+
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: RupeePulse-release-apk
-          path: android/app/build/outputs/apk/release/app-release.apk
+          path: android/app/build/outputs/apk/release/RupeePulse-v1.0.${{ github.run_number }}.apk
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: RupeePulse v1.0.${{ github.run_number }}
+          files: android/app/build/outputs/apk/release/RupeePulse-v1.0.${{ github.run_number }}.apk
+          generate_release_notes: true
